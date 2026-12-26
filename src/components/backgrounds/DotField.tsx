@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { observeBackgroundActivity } from '@/lib/backgroundActivity';
 
 interface DotFieldProps {
   className?: string;
@@ -8,11 +9,14 @@ interface DotFieldProps {
   glowRadius?: number;
 }
 
+const IDLE_FRAME_MS = 1000 / 24;
+const ACTIVE_POINTER_FRAME_MS = 1000 / 45;
+
 export const DotField: React.FC<DotFieldProps> = ({
   className = '',
-  dotColor = 'rgba(52, 211, 153, 0.25)',
+  dotColor = 'rgba(52, 211, 153, 0.24)',
   dotSize = 1.6,
-  gap = 32,
+  gap = 34,
   glowRadius = 140
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -24,18 +28,85 @@ export const DotField: React.FC<DotFieldProps> = ({
     if (!ctx) return;
 
     let animId = 0;
-    let isVisible = true;
+    let isActive = false;
+    let lastDraw = 0;
+    let w = 800;
+    let h = 600;
+    let rectLeft = 0;
+    let rectTop = 0;
     let mouseX = -9999;
     let mouseY = -9999;
+    let pointerActive = false;
+    let t = 0;
+
+    const glowRadiusSq = glowRadius * glowRadius;
+    const halfGap = gap / 2;
+
+    const updateRect = () => {
+      const rect = canvas.getBoundingClientRect();
+      rectLeft = rect.left;
+      rectTop = rect.top;
+      return rect;
+    };
+
+    const drawFrame = () => {
+      ctx.clearRect(0, 0, w, h);
+
+      // Pass 1: Single batched draw call for all base grid dots
+      ctx.fillStyle = dotColor;
+      ctx.beginPath();
+      const baseAlphaPulse = 0.2 + Math.sin(t * 0.04) * 0.04;
+      ctx.globalAlpha = baseAlphaPulse / 0.24;
+
+      for (let x = halfGap; x < w; x += gap) {
+        for (let y = halfGap; y < h; y += gap) {
+          ctx.moveTo(x + dotSize, y);
+          ctx.arc(x, y, dotSize, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Pass 2: Highlight only the few dots inside cursor glowRadius
+      if (pointerActive && mouseX > -glowRadius && mouseY > -glowRadius) {
+        const minX = Math.max(halfGap, Math.floor((mouseX - glowRadius) / gap) * gap + halfGap);
+        const maxX = Math.min(w, mouseX + glowRadius);
+        const minY = Math.max(halfGap, Math.floor((mouseY - glowRadius) / gap) * gap + halfGap);
+        const maxY = Math.min(h, mouseY + glowRadius);
+
+        for (let x = minX; x <= maxX; x += gap) {
+          const dx = mouseX - x;
+          const dxSq = dx * dx;
+          for (let y = minY; y <= maxY; y += gap) {
+            const dy = mouseY - y;
+            const distSq = dxSq + dy * dy;
+            if (distSq < glowRadiusSq) {
+              const factor = 1 - Math.sqrt(distSq) / glowRadius;
+              const currentSize = dotSize + factor * 2.6;
+              const alpha = Math.min(0.95, 0.28 + factor * 0.67);
+              ctx.fillStyle = `rgba(52, 211, 153, ${alpha.toFixed(2)})`;
+              ctx.beginPath();
+              ctx.arc(x, y, currentSize, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+    };
 
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(rect.width * dpr);
-      canvas.height = Math.floor(rect.height * dpr);
-      ctx.scale(dpr, dpr);
+      w = Math.max(1, Math.floor(rect.width));
+      h = Math.max(1, Math.floor(rect.height));
+      rectLeft = rect.left;
+      rectTop = rect.top;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      drawFrame();
     };
 
     const ro = new ResizeObserver(resize);
@@ -43,78 +114,65 @@ export const DotField: React.FC<DotFieldProps> = ({
     resize();
 
     const handlePointerMove = (e: MouseEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      mouseX = e.clientX - rect.left;
-      mouseY = e.clientY - rect.top;
+      if (!isActive) return;
+      mouseX = e.clientX - rectLeft;
+      mouseY = e.clientY - rectTop;
+      pointerActive = mouseX >= -glowRadius && mouseX <= w + glowRadius && mouseY >= -glowRadius && mouseY <= h + glowRadius;
     };
 
     const handlePointerLeave = () => {
+      pointerActive = false;
       mouseX = -9999;
       mouseY = -9999;
     };
 
-    window.addEventListener('mousemove', handlePointerMove, { passive: true });
-    window.addEventListener('mouseleave', handlePointerLeave);
-
-    let t = 0;
-    const draw = () => {
-      if (!isVisible) return;
-      const parent = canvas.parentElement;
-      const w = parent ? parent.clientWidth : 800;
-      const h = parent ? parent.clientHeight : 600;
-
-      ctx.clearRect(0, 0, w, h);
-
-      for (let x = gap / 2; x < w; x += gap) {
-        for (let y = gap / 2; y < h; y += gap) {
-          const dx = mouseX - x;
-          const dy = mouseY - y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-
-          let currentSize = dotSize;
-          let alpha = 0.22;
-
-          // Mouse proximity expansion & glow
-          if (dist < glowRadius) {
-            const factor = 1 - dist / glowRadius;
-            currentSize += factor * 2.8;
-            alpha += factor * 0.75;
-          }
-
-          // Subtle ambient pulse
-          const pulse = Math.sin(t * 0.03 + (x + y) * 0.02) * 0.08;
-          alpha = Math.max(0.1, Math.min(1, alpha + pulse));
-
-          ctx.beginPath();
-          ctx.fillStyle = `rgba(52, 211, 153, ${alpha})`;
-          ctx.arc(x, y, Math.max(0.8, currentSize), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      t++;
-      animId = requestAnimationFrame(draw);
+    const handleScroll = () => {
+      if (isActive) updateRect();
     };
 
-    const io = new IntersectionObserver(([entry]) => {
-      isVisible = entry.isIntersecting;
-      if (isVisible && animId === 0) {
-        animId = requestAnimationFrame(draw);
-      } else if (!isVisible && animId !== 0) {
-        cancelAnimationFrame(animId);
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
+    window.addEventListener('mouseleave', handlePointerLeave);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    const loop = (now: number) => {
+      if (!isActive) {
         animId = 0;
+        return;
+      }
+      const interval = pointerActive ? ACTIVE_POINTER_FRAME_MS : IDLE_FRAME_MS;
+      if (now - lastDraw >= interval) {
+        lastDraw = now;
+        t++;
+        drawFrame();
+      }
+      animId = requestAnimationFrame(loop);
+    };
+
+    const stopObserving = observeBackgroundActivity(canvas, (active) => {
+      isActive = active;
+      if (active) {
+        updateRect();
+        if (animId === 0) {
+          lastDraw = 0;
+          animId = requestAnimationFrame(loop);
+        }
+      } else {
+        pointerActive = false;
+        if (animId !== 0) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
       }
     });
-    io.observe(canvas);
-
-    animId = requestAnimationFrame(draw);
 
     return () => {
-      cancelAnimationFrame(animId);
+      isActive = false;
+      if (animId) cancelAnimationFrame(animId);
+      stopObserving();
       ro.disconnect();
-      io.disconnect();
       window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('mouseleave', handlePointerLeave);
+      window.removeEventListener('scroll', handleScroll);
     };
   }, [dotColor, dotSize, gap, glowRadius]);
 

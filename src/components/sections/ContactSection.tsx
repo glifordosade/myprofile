@@ -160,7 +160,7 @@ export function ContactSection({ className }: ContactSectionProps) {
           {/* Right Column: Contact Form */}
           <div className="relative">
             <div className={cn(
-              "rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md p-6 sm:p-8 shadow-xl transition-all duration-300",
+              "rounded-2xl border border-border/60 bg-card/92 p-6 sm:p-8 shadow-xl transition-[border-color,box-shadow] duration-200",
               formStatus === "success" && "border-primary/40 shadow-primary/15"
             )}>
               

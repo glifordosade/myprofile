@@ -68,7 +68,7 @@ export function ProjectsSection({ className }: ProjectsSectionProps) {
             <Card
               key={project.id}
               className={cn(
-                "group relative flex flex-col overflow-hidden border-border/60 bg-card/70 backdrop-blur-xs transition-all duration-300",
+                "group relative flex flex-col overflow-hidden border-border/60 bg-card/90 transition-[border-color,box-shadow,transform] duration-200",
                 "hover:border-primary/30 hover:shadow-xl hover:shadow-primary/10 hover:-translate-y-1",
                 index === 0 && "md:col-span-2 xl:col-span-1"
               )}

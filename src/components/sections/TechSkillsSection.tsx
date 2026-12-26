@@ -116,7 +116,7 @@ export function TechSkillsSection({ className }: TechSkillsSectionProps) {
           {SKILL_CATEGORIES.map((category) => (
             <div
               key={category.title}
-              className="group flex flex-col rounded-xl border border-border/60 bg-card/70 hover:bg-card hover:border-primary/30 hover:shadow-xl hover:shadow-primary/10 transition-all duration-300 overflow-hidden backdrop-blur-xs"
+              className="group flex flex-col rounded-xl border border-border/60 bg-card/90 hover:bg-card hover:border-primary/30 hover:shadow-xl hover:shadow-primary/10 transition-[background-color,border-color,box-shadow] duration-200 overflow-hidden"
             >
               {/* Category Header */}
               <div className="p-4 border-b border-border/40 bg-card/50 group-hover:bg-primary/5 transition-colors duration-200">

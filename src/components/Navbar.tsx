@@ -88,7 +88,7 @@ export function Navbar({ className, class: classProp, currentPath: initialPath }
   return (
     <header
       className={cn(
-        "fixed top-0 left-0 right-0 z-[100] w-full font-mono transition-all duration-300",
+        "fixed top-0 left-0 right-0 z-[100] w-full font-mono transition-[background-color,border-color,box-shadow,padding] duration-200",
         isScrolled
           ? "bg-neutral-950/95 dark:bg-black/95 backdrop-blur-md border-b border-white/10 shadow-md shadow-black/20 py-3"
           : "bg-transparent border-b border-transparent py-4 sm:py-5",

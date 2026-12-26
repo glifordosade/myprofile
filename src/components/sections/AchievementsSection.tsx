@@ -72,7 +72,7 @@ export function AchievementsSection({ className }: AchievementsSectionProps) {
               <Card
                 key={achievement.id}
                 className={cn(
-                  "group flex flex-col border-border/60 bg-card/70 backdrop-blur-xs transition-all duration-300",
+                  "group flex flex-col border-border/60 bg-card/90 transition-[border-color,box-shadow,transform] duration-200",
                   "hover:border-primary/30 hover:shadow-xl hover:shadow-primary/10 hover:-translate-y-1"
                 )}
               >

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { observeBackgroundActivity } from '@/lib/backgroundActivity';
 
 export interface GradientWavesProps {
   horizonColor?: string;
@@ -41,7 +42,7 @@ void main() {
 `;
 
 const fragmentShaderSource = `#version 300 es
-precision highp float;
+precision mediump float;
 uniform vec2 iResolution;
 uniform float iTime;
 uniform float uSpeed;
@@ -54,7 +55,6 @@ uniform float uTilt;
 uniform float uZoom;
 uniform float uHeight;
 uniform float uFogDepth;
-uniform float uSteps;
 uniform float uBrightness;
 uniform float uOpacity;
 uniform float uGrain;
@@ -67,7 +67,7 @@ uniform vec3 uWaveColor;
 uniform vec3 uCrestColor;
 out vec4 fragColor;
 
-const float MAX_DIST = 10000.0;
+const float MAX_DIST = 6000.0;
 
 float hash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -77,18 +77,18 @@ float hash21(vec2 p) {
 
 float plasma(vec3 r, vec2 freq, vec4 tc) {
   float mx = r.x + tc.x;
-  mx += uSwell * sin((r.y + mx) / 20.0 + tc.y);
+  mx += uSwell * sin((r.y + mx) * 0.05 + tc.y);
   float my = r.y - tc.z;
-  my += uTurbulence * cos(r.x / 23.0 + tc.w);
+  my += uTurbulence * cos(r.x * 0.043478 + tc.w);
   return r.z - (sin(mx * freq.x) * uAmplitude + sin(my * freq.y) * uAmplitude + uHeight);
 }
 
 float raymarch(vec3 pos, vec3 dir, vec2 freq, vec4 tc) {
   float dist = 0.0;
-  for (int i = 0; i < 70; i++) {
+  for (int i = 0; i < 32; i++) {
     float dscene = plasma(pos + dist * dir, freq, tc);
-    if (abs(dscene) < 0.1) break;
-    dist += 0.9 * dscene;
+    if (abs(dscene) < 0.16) break;
+    dist += 1.05 * dscene;
     if (dist >= MAX_DIST) return MAX_DIST;
   }
   return dist;
@@ -136,13 +136,15 @@ void main() {
 
   float alpha = clamp(t, 0.0, 1.0) * uOpacity;
   if (uGrain > 0.5) {
-    float g = hash21(gl_FragCoord.xy + mod(iTime, 64.0) * 11.0);
+    float g = hash21(gl_FragCoord.xy + mod(iTime, 32.0) * 11.0);
     alpha += (g - 0.5) * uGrainIntensity;
   }
   alpha = clamp(alpha, 0.0, 1.0);
   fragColor = vec4(col * alpha, alpha);
 }
 `;
+
+const TARGET_FRAME_MS = 1000 / 30; // 30fps is silky for slow ambient waves
 
 export const GradientWaves: React.FC<GradientWavesProps> = ({
   horizonColor = '#064e3b',
@@ -162,7 +164,7 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
   opacity = 0.85,
   mouseInteraction = true,
   parallaxStrength = 0.5,
-  grain = true,
+  grain = false,
   grainIntensity = 0.04,
   className = ''
 }) => {
@@ -179,11 +181,13 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'low-power',
       premultipliedAlpha: true
     });
 
     if (!gl) {
-      // Fallback: graceful CSS gradient if WebGL2 is not supported
       canvas.remove();
       return;
     }
@@ -194,7 +198,6 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.warn('Shader compile failed:', gl.getShaderInfoLog(shader));
         gl.deleteShader(shader);
         return null;
       }
@@ -203,32 +206,35 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
 
     const vertShader = compileShader(gl.VERTEX_SHADER, vertexShaderSource);
     const fragShader = compileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
-    if (!vertShader || !fragShader) return;
+    if (!vertShader || !fragShader) {
+      canvas.remove();
+      return;
+    }
 
     const program = gl.createProgram();
-    if (!program) return;
+    if (!program) {
+      canvas.remove();
+      return;
+    }
     gl.attachShader(program, vertShader);
     gl.attachShader(program, fragShader);
     gl.linkProgram(program);
 
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.warn('Program link failed:', gl.getProgramInfoLog(program));
+      canvas.remove();
       return;
     }
 
     gl.useProgram(program);
 
-    // Full screen triangle
     const positionBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
-    const positions = new Float32Array([-1, -1, 3, -1, -1, 3]);
-    gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 
     const posLoc = gl.getAttribLocation(program, 'position');
     gl.enableVertexAttribArray(posLoc);
     gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
-    // Uniform locations
     const uLocs = {
       iTime: gl.getUniformLocation(program, 'iTime'),
       iResolution: gl.getUniformLocation(program, 'iResolution'),
@@ -254,7 +260,6 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
       uCrestColor: gl.getUniformLocation(program, 'uCrestColor')
     };
 
-    // Static uniform sets
     const hCol = hexToRgb(horizonColor);
     const wCol = hexToRgb(waveColor);
     const cCol = hexToRgb(crestColor);
@@ -279,14 +284,17 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
     gl.uniform3f(uLocs.uWaveColor, wCol[0], wCol[1], wCol[2]);
     gl.uniform3f(uLocs.uCrestColor, cCol[0], cCol[1], cCol[2]);
 
-    let width = 0;
-    let heightPx = 0;
+    let cssW = 1;
+    let cssH = 1;
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      width = Math.max(1, Math.floor(rect.width * dpr));
-      heightPx = Math.max(1, Math.floor(rect.height * dpr));
+      cssW = Math.max(1, rect.width);
+      cssH = Math.max(1, rect.height);
+      // Soft atmospheric shader upscales smoothly from 0.55x scale (~7x fewer pixels than 1.5x DPR)
+      const scale = 0.55;
+      const width = Math.max(1, Math.floor(cssW * scale));
+      const heightPx = Math.max(1, Math.floor(cssH * scale));
       if (canvas.width !== width || canvas.height !== heightPx) {
         canvas.width = width;
         canvas.height = heightPx;
@@ -303,11 +311,12 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
     let mouseY = 0.5;
     let targetMouseX = 0.5;
     let targetMouseY = 0.5;
+    let isActive = false;
 
     const handlePointerMove = (e: MouseEvent) => {
-      const rect = container.getBoundingClientRect();
-      targetMouseX = (e.clientX - rect.left) / rect.width;
-      targetMouseY = (e.clientY - rect.top) / rect.height;
+      if (!isActive) return;
+      targetMouseX = e.clientX / Math.max(1, window.innerWidth);
+      targetMouseY = e.clientY / Math.max(1, window.innerHeight);
     };
 
     if (mouseInteraction) {
@@ -315,39 +324,51 @@ export const GradientWaves: React.FC<GradientWavesProps> = ({
     }
 
     let animId = 0;
-    let isVisible = true;
+    let lastDraw = 0;
     const startTime = performance.now();
 
-    const render = (now: number) => {
-      if (!isVisible) return;
+    const drawFrame = (now: number) => {
       const elapsed = (now - startTime) * 0.001;
       gl.uniform1f(uLocs.iTime, elapsed);
 
-      mouseX += (targetMouseX - mouseX) * 0.05;
-      mouseY += (targetMouseY - mouseY) * 0.05;
+      mouseX += (targetMouseX - mouseX) * 0.06;
+      mouseY += (targetMouseY - mouseY) * 0.06;
       gl.uniform2f(uLocs.uMouse, mouseX, mouseY);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+
+    const render = (now: number) => {
+      if (!isActive) {
+        animId = 0;
+        return;
+      }
+      if (now - lastDraw >= TARGET_FRAME_MS) {
+        lastDraw = now;
+        drawFrame(now);
+      }
       animId = requestAnimationFrame(render);
     };
 
-    const io = new IntersectionObserver(([entry]) => {
-      isVisible = entry.isIntersecting;
-      if (isVisible && animId === 0) {
+    // Draw 1 initial frame immediately (supports static reduced-motion too)
+    drawFrame(startTime);
+
+    const stopObserving = observeBackgroundActivity(container, (active) => {
+      isActive = active;
+      if (active && animId === 0) {
+        lastDraw = 0;
         animId = requestAnimationFrame(render);
-      } else if (!isVisible && animId !== 0) {
+      } else if (!active && animId !== 0) {
         cancelAnimationFrame(animId);
         animId = 0;
       }
     });
-    io.observe(container);
-
-    animId = requestAnimationFrame(render);
 
     return () => {
-      cancelAnimationFrame(animId);
+      isActive = false;
+      if (animId) cancelAnimationFrame(animId);
+      stopObserving();
       ro.disconnect();
-      io.disconnect();
       if (mouseInteraction) {
         window.removeEventListener('mousemove', handlePointerMove);
       }

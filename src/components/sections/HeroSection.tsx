@@ -14,14 +14,14 @@ import {
   MapPin,
   Terminal,
 } from "lucide-react";
-import pp from "../../assets/pp.jpeg";
 import resume from "../../assets/resume.pdf";
 
 export interface HeroSectionProps {
   className?: string;
+  portraitSrc?: string;
 }
 
-export function HeroSection({ className }: HeroSectionProps) {
+export function HeroSection({ className, portraitSrc }: HeroSectionProps) {
   return (
     <section
       className={cn(
@@ -170,7 +170,7 @@ export function HeroSection({ className }: HeroSectionProps) {
               <div className="absolute -bottom-3 -right-3 w-6 h-6 border-b-2 border-r-2 border-primary z-20 pointer-events-none" />
 
               {/* Card Container */}
-              <div className="relative rounded-2xl border border-border/80 dark:border-white/15 bg-card/80 backdrop-blur-md p-3 sm:p-4 shadow-xl">
+              <div className="relative rounded-2xl border border-border/80 dark:border-white/15 bg-card/92 p-3 sm:p-4 shadow-xl">
                 
                 {/* Tech Header Bar */}
                 <div className="flex items-center justify-between px-2 pb-3 mb-2 border-b border-border/40 text-xs font-mono text-muted-foreground">
@@ -185,8 +185,12 @@ export function HeroSection({ className }: HeroSectionProps) {
                 {/* Portrait Image */}
                 <div className="relative aspect-4/5 w-full overflow-hidden rounded-xl bg-muted/40 group">
                   <img
-                    src={pp.src}
+                    src={portraitSrc}
                     alt="Muhammad Zhafarul Maahiy - Full-Stack Engineer"
+                    width={720}
+                    height={900}
+                    decoding="async"
+                    fetchPriority="high"
                     className="h-full w-full object-cover object-center grayscale contrast-125 transition-all duration-500 group-hover:grayscale-0 group-hover:scale-105"
                     loading="eager"
                   />

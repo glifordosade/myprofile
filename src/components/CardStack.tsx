@@ -36,10 +36,12 @@ const SECTIONS: SectionDef[] = [
   { id: "contact", label: "Contact", Component: ContactSection, zIndex: 16 },
 ];
 
-const SNAP_DELAY_MS = 110;
-const SNAP_THRESHOLD_DOWN = 0.16;
-const SNAP_THRESHOLD_UP = 0.84;
-const MAX_CORNER_RADIUS = 24;
+// Wait until wheel/trackpad momentum settles cleanly before snapping
+const SNAP_DELAY_MS = 180;
+// Low directional threshold (~6%) so even a single wheel notch advances smoothly instead of bouncing back
+const SNAP_THRESHOLD_DOWN = 0.06;
+const SNAP_THRESHOLD_UP = 0.94;
+const SNAP_EDGE_EPSILON_PX = 8;
 
 function clamp(val: number, min: number, max: number) {
   return Math.min(max, Math.max(min, val));
@@ -47,9 +49,10 @@ function clamp(val: number, min: number, max: number) {
 
 export interface CardStackProps {
   className?: string;
+  portraitSrc?: string;
 }
 
-export function CardStack({ className }: CardStackProps) {
+export function CardStack({ className, portraitSrc }: CardStackProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
   const surfaceRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -58,9 +61,15 @@ export function CardStack({ className }: CardStackProps) {
   const metricsRef = useRef<PanelMetric[]>([]);
   const maxScrollRef = useRef<number>(0);
   const revealedRef = useRef<boolean[]>(SECTIONS.map((_, i) => i === 0));
+  const visibleStateRef = useRef<boolean[]>(SECTIONS.map((_, i) => i === 0));
+  const buriedStateRef = useRef<boolean[]>(SECTIONS.map(() => false));
+  const dockedStateRef = useRef<boolean[]>(SECTIONS.map((_, i) => i === 0));
+  const lastStickyTopRef = useRef<number[]>(SECTIONS.map(() => Number.NaN));
+  const lastScrimRef = useRef<number[]>(SECTIONS.map(() => -1));
   const gsapRef = useRef<typeof import("gsap").default | null>(null);
   const snapTweenRef = useRef<{ kill: () => void } | null>(null);
   const isSnappingRef = useRef(false);
+  const snapCooldownUntilRef = useRef(0);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -81,7 +90,7 @@ export function CardStack({ className }: CardStackProps) {
       const startY = window.scrollY;
       const distance = Math.abs(clampedTarget - startY);
 
-      if (distance <= 2) return;
+      if (distance <= 3) return;
 
       const prefersReducedMotion = window.matchMedia(
         "(prefers-reduced-motion: reduce)"
@@ -90,6 +99,7 @@ export function CardStack({ className }: CardStackProps) {
       killActiveSnap();
 
       if (prefersReducedMotion || !gsapRef.current) {
+        snapCooldownUntilRef.current = performance.now() + 260;
         window.scrollTo({
           top: clampedTarget,
           behavior: prefersReducedMotion ? "auto" : "smooth",
@@ -99,7 +109,7 @@ export function CardStack({ className }: CardStackProps) {
 
       const vh = Math.max(window.innerHeight, 1);
       const duration =
-        customDuration ?? clamp(0.38 + (distance / vh) * 0.18, 0.38, 0.68);
+        customDuration ?? clamp(0.36 + (distance / vh) * 0.16, 0.36, 0.62);
       const proxy = { y: startY };
       isSnappingRef.current = true;
 
@@ -109,12 +119,14 @@ export function CardStack({ className }: CardStackProps) {
         ease: "power3.out",
         overwrite: true,
         onUpdate: () => {
-          window.scrollTo(0, proxy.y);
+          window.scrollTo(0, Math.round(proxy.y));
         },
         onComplete: () => {
           window.scrollTo(0, clampedTarget);
           isSnappingRef.current = false;
           snapTweenRef.current = null;
+          // Ignore trailing browser scroll/scrollend events fired by our own scrollTo
+          snapCooldownUntilRef.current = performance.now() + 220;
         },
         onInterrupt: () => {
           isSnappingRef.current = false;
@@ -132,7 +144,15 @@ export function CardStack({ className }: CardStackProps) {
       const clampedIdx = clamp(index, 0, SECTIONS.length - 1);
       const metric = metricsRef.current[clampedIdx];
       if (!metric) return;
-      scrollToY(metric.startY, 0.62);
+      // Ensure target and its neighbors are visible before jumping across distant sections
+      for (let j = Math.max(0, clampedIdx - 1); j <= Math.min(SECTIONS.length - 1, clampedIdx + 1); j++) {
+        const surfaceEl = surfaceRefs.current[j];
+        if (surfaceEl && buriedStateRef.current[j]) {
+          buriedStateRef.current[j] = false;
+          surfaceEl.style.visibility = "visible";
+        }
+      }
+      scrollToY(metric.startY, 0.58);
     },
     [scrollToY]
   );
@@ -144,6 +164,7 @@ export function CardStack({ className }: CardStackProps) {
     let rafId = 0;
     let snapTimer: number | null = null;
     let lastScrollY = window.scrollY;
+    let lastWheelAt = 0;
     let scrollDirection = 1; // 1 = down, -1 = up
     let isPointerDown = false;
     let isTouching = false;
@@ -174,9 +195,9 @@ export function CardStack({ className }: CardStackProps) {
       gsap.to(targets, {
         opacity: 1,
         y: 0,
-        duration: 0.55,
-        stagger: 0.08,
-        ease: "power3.out",
+        duration: 0.45,
+        stagger: 0.06,
+        ease: "power2.out",
         clearProps: "transform",
       });
     };
@@ -186,8 +207,9 @@ export function CardStack({ className }: CardStackProps) {
       if (!container) return;
 
       const vh = window.innerHeight || document.documentElement.clientHeight;
-      const containerTop =
-        container.getBoundingClientRect().top + window.scrollY;
+      const containerTop = Math.round(
+        container.getBoundingClientRect().top + window.scrollY
+      );
 
       let runningY = containerTop;
       const nextMetrics: PanelMetric[] = [];
@@ -200,7 +222,8 @@ export function CardStack({ className }: CardStackProps) {
         const endY = startY + height;
         const stickyTop = Math.min(0, Math.round(vh - height));
 
-        if (panelEl) {
+        if (panelEl && lastStickyTopRef.current[index] !== stickyTop) {
+          lastStickyTopRef.current[index] = stickyTop;
           panelEl.style.top = `${stickyTop}px`;
         }
 
@@ -232,7 +255,7 @@ export function CardStack({ className }: CardStackProps) {
       const vh = window.innerHeight || 1;
       const reduced = prefersReducedMotionQuery.matches;
 
-      // Determine active section (the topmost panel covering at least half the viewport)
+      // Determine active section for the navigation rail
       let currentIdx = 0;
       for (let i = 0; i < metrics.length; i++) {
         if (scrollY >= metrics[i].startY - vh * 0.45) {
@@ -241,7 +264,8 @@ export function CardStack({ className }: CardStackProps) {
       }
       setActiveIndex((prev) => (prev === currentIdx ? prev : currentIdx));
 
-      // Apply layered depth recession on covered panels and corner flattening on incoming panels
+      // Pause/resume background canvases based on strict occlusion,
+      // and only cull paint on deeply buried panels (>= 2 sections away) so scroll up/down NEVER flashes blank!
       for (let i = 0; i < metrics.length; i++) {
         const panelEl = panelRefs.current[i];
         const surfaceEl = surfaceRefs.current[i];
@@ -249,66 +273,67 @@ export function CardStack({ className }: CardStackProps) {
         const current = metrics[i];
         const next = metrics[i + 1];
 
-        // Reveal content once the panel enters the viewport
-        if (!revealedRef.current[i] && scrollY + vh * 0.82 >= current.startY) {
+        const hasEntered = scrollY + vh > current.startY + 2;
+        const isFullyCovered = Boolean(next && scrollY >= next.startY - 1);
+        const isVisibleOnScreen = hasEntered && !isFullyCovered;
+        const isDeeplyBuried = !isVisibleOnScreen && Math.abs(i - currentIdx) > 1;
+
+        if (surfaceEl && buriedStateRef.current[i] !== isDeeplyBuried) {
+          buriedStateRef.current[i] = isDeeplyBuried;
+          surfaceEl.style.visibility = isDeeplyBuried ? "hidden" : "visible";
+        }
+
+        // Single boolean toggle when docked flush at top (hidden behind 60px navbar) -> opaque full-bleed GPU fast-path
+        if (i > 0 && panelEl) {
+          const isDocked = scrollY >= current.startY;
+          if (dockedStateRef.current[i] !== isDocked) {
+            dockedStateRef.current[i] = isDocked;
+            panelEl.classList.toggle("overlay-panel--docked", isDocked);
+          }
+        }
+
+        if (panelEl && visibleStateRef.current[i] !== isVisibleOnScreen) {
+          visibleStateRef.current[i] = isVisibleOnScreen;
+          panelEl.setAttribute(
+            "data-panel-visible",
+            isVisibleOnScreen ? "true" : "false"
+          );
+          panelEl.dispatchEvent(
+            new CustomEvent("panel-visibility", {
+              detail: { visible: isVisibleOnScreen },
+            })
+          );
+        }
+
+        // Trigger content reveal early so incoming overlays are crisp while rising
+        if (!revealedRef.current[i] && scrollY + vh * 0.95 >= current.startY) {
           revealPanelContent(i);
         }
 
-        // Depth recession for panel i when panel i+1 (or footer) slides over it
-        let coverProgress = 0;
-        if (next) {
-          const span = Math.max(1, next.startY - current.bottomRead);
-          coverProgress = clamp((scrollY - current.bottomRead) / span, 0, 1);
-        } else {
-          // Last panel (Contact) covered by Footer
-          const footerSpan = Math.max(1, maxScrollRef.current - current.bottomRead);
-          if (maxScrollRef.current > current.bottomRead + 20) {
-            coverProgress =
-              clamp((scrollY - current.bottomRead) / footerSpan, 0, 1) * 0.65;
+        // Smooth pure-opacity scrim on covered panel (no transform/scale text shimmer!)
+        let scrimOpacity = 0;
+        if (!reduced && isVisibleOnScreen) {
+          if (next) {
+            const span = Math.max(1, next.startY - current.bottomRead);
+            const cover = clamp((scrollY - current.bottomRead) / span, 0, 1);
+            scrimOpacity = Math.round(cover * 36) / 100; // 0.00 .. 0.36
+          } else if (maxScrollRef.current > current.bottomRead + 20) {
+            const footerSpan = Math.max(
+              1,
+              maxScrollRef.current - current.bottomRead
+            );
+            const cover = clamp(
+              (scrollY - current.bottomRead) / footerSpan,
+              0,
+              1
+            );
+            scrimOpacity = Math.round(cover * 22) / 100;
           }
         }
 
-        if (surfaceEl) {
-          if (reduced || coverProgress <= 0.001) {
-            surfaceEl.style.transform = "translate3d(0, 0, 0) scale(1)";
-          } else {
-            const scale = 1 - coverProgress * 0.04;
-            const shiftY = -coverProgress * 18;
-            surfaceEl.style.transform = `translate3d(0, ${shiftY.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`;
-          }
-        }
-
-        if (scrimEl) {
-          if (reduced || coverProgress <= 0.001) {
-            scrimEl.style.opacity = "0";
-          } else {
-            scrimEl.style.opacity = (coverProgress * 0.38).toFixed(3);
-          }
-        }
-
-        // Smooth top border-radius on incoming layered panels (i > 0):
-        // Rounded while rising as an overlay card, flush 0px once snapped to top
-        if (i > 0 && panelEl) {
-          const prev = metrics[i - 1];
-          const enterSpan = Math.max(1, current.startY - prev.bottomRead);
-          const enterProgress = clamp(
-            (scrollY - prev.bottomRead) / enterSpan,
-            0,
-            1
-          );
-
-          if (reduced) {
-            panelEl.style.borderTopLeftRadius = "0px";
-            panelEl.style.borderTopRightRadius = "0px";
-          } else if (enterProgress >= 0.82) {
-            const flatten = clamp((enterProgress - 0.82) / 0.18, 0, 1);
-            const radius = Math.round(MAX_CORNER_RADIUS * (1 - flatten));
-            panelEl.style.borderTopLeftRadius = `${radius}px`;
-            panelEl.style.borderTopRightRadius = `${radius}px`;
-          } else {
-            panelEl.style.borderTopLeftRadius = `${MAX_CORNER_RADIUS}px`;
-            panelEl.style.borderTopRightRadius = `${MAX_CORNER_RADIUS}px`;
-          }
+        if (scrimEl && lastScrimRef.current[i] !== scrimOpacity) {
+          lastScrimRef.current[i] = scrimOpacity;
+          scrimEl.style.opacity = scrimOpacity === 0 ? "0" : String(scrimOpacity);
         }
       }
     };
@@ -325,8 +350,15 @@ export function CardStack({ className }: CardStackProps) {
         prefersReducedMotionQuery.matches ||
         isSnappingRef.current ||
         isPointerDown ||
-        isTouching
+        isTouching ||
+        performance.now() < snapCooldownUntilRef.current
       ) {
+        return;
+      }
+
+      // If wheel input just occurred, wait for it to finish
+      if (performance.now() - lastWheelAt < 140) {
+        scheduleSnapEvaluation();
         return;
       }
 
@@ -340,8 +372,10 @@ export function CardStack({ className }: CardStackProps) {
         const current = metrics[i];
         const next = metrics[i + 1];
 
-        // Inside the active overlay transition zone (current is pinned at bottom, next is sliding over it)
-        if (scrollY > current.bottomRead + 4 && scrollY < next.startY - 4) {
+        if (
+          scrollY > current.bottomRead + SNAP_EDGE_EPSILON_PX &&
+          scrollY < next.startY - SNAP_EDGE_EPSILON_PX
+        ) {
           const span = Math.max(1, next.startY - current.bottomRead);
           const progress = (scrollY - current.bottomRead) / span;
 
@@ -361,13 +395,13 @@ export function CardStack({ className }: CardStackProps) {
       const maxScroll = maxScrollRef.current;
       if (
         maxScroll > last.bottomRead + 40 &&
-        scrollY > last.bottomRead + 4 &&
-        scrollY < maxScroll - 4
+        scrollY > last.bottomRead + SNAP_EDGE_EPSILON_PX &&
+        scrollY < maxScroll - SNAP_EDGE_EPSILON_PX
       ) {
         const footerProgress =
           (scrollY - last.bottomRead) / Math.max(1, maxScroll - last.bottomRead);
         const snapToFooter =
-          scrollDirection >= 0 ? footerProgress >= 0.25 : footerProgress > 0.75;
+          scrollDirection >= 0 ? footerProgress >= 0.2 : footerProgress > 0.8;
         scrollToY(snapToFooter ? maxScroll : last.bottomRead);
       }
     };
@@ -385,27 +419,25 @@ export function CardStack({ className }: CardStackProps) {
     const handleScroll = () => {
       const currentY = window.scrollY;
       const delta = currentY - lastScrollY;
-      if (Math.abs(delta) > 0.5 && !isSnappingRef.current) {
+      const inCooldown = performance.now() < snapCooldownUntilRef.current;
+
+      if (!isSnappingRef.current && !inCooldown && Math.abs(delta) > 0.5) {
         scrollDirection = delta > 0 ? 1 : -1;
       }
       lastScrollY = currentY;
 
       scheduleVisualUpdate();
 
-      if (!isSnappingRef.current) {
+      if (!isSnappingRef.current && !inCooldown) {
         scheduleSnapEvaluation();
       }
     };
 
-    const handleScrollEnd = () => {
-      if (snapTimer !== null) {
-        window.clearTimeout(snapTimer);
-        snapTimer = null;
+    const handleWheel = (e: WheelEvent) => {
+      lastWheelAt = performance.now();
+      if (Math.abs(e.deltaY) > 0.5) {
+        scrollDirection = e.deltaY > 0 ? 1 : -1;
       }
-      evaluateSnap();
-    };
-
-    const handleUserInterrupt = () => {
       if (isSnappingRef.current) {
         killActiveSnap();
       }
@@ -413,7 +445,7 @@ export function CardStack({ className }: CardStackProps) {
 
     const handlePointerDown = () => {
       isPointerDown = true;
-      handleUserInterrupt();
+      if (isSnappingRef.current) killActiveSnap();
     };
 
     const handlePointerUp = () => {
@@ -424,7 +456,7 @@ export function CardStack({ className }: CardStackProps) {
 
     const handleTouchStart = () => {
       isTouching = true;
-      handleUserInterrupt();
+      if (isSnappingRef.current) killActiveSnap();
     };
 
     const handleTouchEnd = () => {
@@ -447,11 +479,11 @@ export function CardStack({ className }: CardStackProps) {
       if (
         e.key === "ArrowDown" ||
         e.key === "ArrowUp" ||
-        e.key === "Space" ||
+        e.key === " " ||
         e.key === "Home" ||
         e.key === "End"
       ) {
-        handleUserInterrupt();
+        if (isSnappingRef.current) killActiveSnap();
         return;
       }
 
@@ -471,7 +503,7 @@ export function CardStack({ className }: CardStackProps) {
           e.key === "PageDown"
             ? clamp(currentIdx + 1, 0, metrics.length - 1)
             : clamp(currentIdx - 1, 0, metrics.length - 1);
-        scrollToY(metrics[nextIdx].startY, 0.58);
+        scrollToY(metrics[nextIdx].startY, 0.54);
       }
     };
 
@@ -488,11 +520,8 @@ export function CardStack({ className }: CardStackProps) {
 
       e.preventDefault();
       measureMetrics();
-      const metric = metricsRef.current[sectionIdx];
-      if (metric) {
-        scrollToY(metric.startY, 0.65);
-        window.history.replaceState(null, "", `#${targetId}`);
-      }
+      scrollToSectionByIndex(sectionIdx);
+      window.history.replaceState(null, "", `#${targetId}`);
     };
 
     const handleCustomSnapEvent = (e: Event) => {
@@ -515,7 +544,6 @@ export function CardStack({ className }: CardStackProps) {
       scheduleVisualUpdate();
     };
 
-    // Observe size changes in panels and footer so sticky offsets & snap points always stay exact
     const resizeObserver = new ResizeObserver(() => {
       measureMetrics();
       scheduleVisualUpdate();
@@ -527,14 +555,13 @@ export function CardStack({ className }: CardStackProps) {
     const footerEl = document.getElementById("footer");
     if (footerEl) resizeObserver.observe(footerEl);
 
-    // Load GSAP and initialize initial entrance states cleanly (never hide Hero!)
     const init = async () => {
       try {
         const gsapModule = await import("gsap");
         if (!isMounted) return;
         gsapRef.current = gsapModule.default;
       } catch {
-        // Fallback smoothly without GSAP
+        // Graceful fallback without GSAP
       }
 
       measureMetrics();
@@ -543,30 +570,30 @@ export function CardStack({ className }: CardStackProps) {
       const initialScrollY = window.scrollY;
       const reduced = prefersReducedMotionQuery.matches;
 
-      // Prepare off-screen panels (index > 0) for crisp staggered reveal
+      // Only prime panels strictly below the initial viewport
       SECTIONS.forEach((_, index) => {
         if (index === 0) return;
         const metric = metricsRef.current[index];
         const panelEl = panelRefs.current[index];
         if (!panelEl || !metric) return;
 
-        const alreadyVisible = initialScrollY + vh * 0.85 >= metric.startY;
-        if (reduced || alreadyVisible) {
+        const alreadyNearView = initialScrollY + vh >= metric.startY;
+        if (reduced || alreadyNearView) {
           revealedRef.current[index] = true;
         } else if (gsapRef.current) {
           const targets = panelEl.querySelectorAll<HTMLElement>("[data-animate]");
           if (targets.length > 0) {
-            gsapRef.current.set(targets, { opacity: 0, y: 28 });
+            gsapRef.current.set(targets, { opacity: 0.15, y: 18 });
           }
         }
       });
 
-      // Handle initial URL hash navigation accurately
       if (window.location.hash) {
         const hashId = window.location.hash.slice(1);
         const idx = SECTIONS.findIndex((s) => s.id === hashId);
         if (idx > 0 && metricsRef.current[idx]) {
           revealPanelContent(idx, true);
+          snapCooldownUntilRef.current = performance.now() + 260;
           window.scrollTo(0, metricsRef.current[idx].startY);
         }
       }
@@ -577,10 +604,7 @@ export function CardStack({ className }: CardStackProps) {
     init();
 
     window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("scrollend", handleScrollEnd as EventListener, {
-      passive: true,
-    });
-    window.addEventListener("wheel", handleUserInterrupt, { passive: true });
+    window.addEventListener("wheel", handleWheel, { passive: true });
     window.addEventListener("pointerdown", handlePointerDown, { passive: true });
     window.addEventListener("pointerup", handlePointerUp, { passive: true });
     window.addEventListener("touchstart", handleTouchStart, { passive: true });
@@ -597,8 +621,7 @@ export function CardStack({ className }: CardStackProps) {
       if (snapTimer !== null) window.clearTimeout(snapTimer);
       resizeObserver.disconnect();
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("scrollend", handleScrollEnd as EventListener);
-      window.removeEventListener("wheel", handleUserInterrupt);
+      window.removeEventListener("wheel", handleWheel);
       window.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointerup", handlePointerUp);
       window.removeEventListener("touchstart", handleTouchStart);
@@ -625,6 +648,7 @@ export function CardStack({ className }: CardStackProps) {
             }}
             data-overlay-panel={id}
             data-panel-index={index}
+            data-panel-visible={isFirstCard ? "true" : "false"}
             aria-label={label}
             style={{ zIndex }}
             className={cn(
@@ -635,17 +659,20 @@ export function CardStack({ className }: CardStackProps) {
               ]
             )}
           >
-            {/* Inner surface that subtly recedes as the next overlay rises over it */}
             <div
               ref={(el) => {
                 surfaceRefs.current[index] = el;
               }}
               className="overlay-surface"
             >
-              <Component className="w-full" />
+              {isFirstCard ? (
+                <HeroSection className="w-full" portraitSrc={portraitSrc} />
+              ) : (
+                <Component className="w-full" />
+              )}
             </div>
 
-            {/* Subtle depth scrim when covered by the next panel */}
+            {/* Pure-opacity depth scrim while the next panel slides over */}
             <div
               ref={(el) => {
                 scrimRefs.current[index] = el;
@@ -660,7 +687,7 @@ export function CardStack({ className }: CardStackProps) {
       {/* Floating Section Overlay Snap Rail (Wide Desktop — guaranteed gutter clearance) */}
       <nav
         aria-label="Section overlay navigation"
-        className="hidden min-[1380px]:flex fixed right-4 2xl:right-6 top-1/2 -translate-y-1/2 z-[60] flex-col items-center gap-2 rounded-full border border-border/60 bg-card/75 dark:bg-neutral-950/75 px-2 py-3 backdrop-blur-md shadow-lg shadow-black/25"
+        className="hidden min-[1380px]:flex fixed right-4 2xl:right-6 top-1/2 -translate-y-1/2 z-[60] flex-col items-center gap-2 rounded-full border border-border/60 bg-card/85 dark:bg-neutral-950/85 px-2 py-3 backdrop-blur-md shadow-lg shadow-black/25"
       >
         <button
           type="button"
@@ -687,7 +714,6 @@ export function CardStack({ className }: CardStackProps) {
 
             return (
               <div key={sec.id} className="relative flex items-center">
-                {/* Hover tooltip label */}
                 <span
                   className={cn(
                     "pointer-events-none absolute right-8 whitespace-nowrap rounded-md border border-border/70 bg-card/95 dark:bg-neutral-950/95 px-2.5 py-1 text-[11px] font-mono font-medium text-foreground shadow-md backdrop-blur-md transition-all duration-150",

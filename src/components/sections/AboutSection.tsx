@@ -103,7 +103,7 @@ export function AboutSection({ className }: AboutSectionProps) {
               {PROFILE_DATA.stats.map((stat) => (
                 <div
                   key={stat.label}
-                  className="group relative p-4 rounded-xl border border-border/60 bg-card/60 hover:bg-card hover:border-primary/30 hover:shadow-md hover:shadow-primary/10 transition-all duration-200 text-center backdrop-blur-xs"
+                  className="group relative p-4 rounded-xl border border-border/60 bg-card/85 hover:bg-card hover:border-primary/30 hover:shadow-md hover:shadow-primary/10 transition-colors duration-200 text-center"
                 >
                   <p className="text-3xl font-extrabold font-mono text-primary group-hover:scale-110 transition-transform duration-200">{stat.value}</p>
                   <p className="text-[11px] text-muted-foreground font-mono mt-1 leading-tight">{stat.label}</p>

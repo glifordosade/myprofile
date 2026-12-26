@@ -1,8 +1,17 @@
 ---
+import { getImage } from 'astro:assets';
 import Layout from '../layouts/Layout.astro';
 import CardStack from '../components/CardStack';
+import pp from '../assets/pp.jpeg';
+
+const optimizedPortrait = await getImage({
+	src: pp,
+	width: 720,
+	format: 'webp',
+	quality: 82,
+});
 ---
 
 <Layout title="Muhammad Zhafarul Maahiy | Data Science & Software Developer" enableOverlaySnap={true}>
-	<CardStack client:load />
+	<CardStack client:load portraitSrc={optimizedPortrait.src} />
 </Layout>

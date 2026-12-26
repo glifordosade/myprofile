@@ -128,23 +128,29 @@ button, a, input, textarea {
   min-height: 100svh;
   background-color: var(--background);
   overflow: hidden;
-  will-change: border-radius;
 }
 
 .overlay-panel--layered {
-  box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.35);
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+  box-shadow: 0 -16px 44px rgba(0, 0, 0, 0.3);
 }
 
 .dark .overlay-panel--layered {
-  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 -18px 52px rgba(0, 0, 0, 0.55);
+}
+
+/* Once flush-docked beneath the solid 60px navbar, remove clip mask so GPU skips compositing the layer beneath */
+.overlay-panel--docked {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
 }
 
 .overlay-surface {
   position: relative;
   width: 100%;
   min-height: 100svh;
-  transform-origin: center top;
-  will-change: transform;
 }
 
 .overlay-scrim {
@@ -153,12 +159,57 @@ button, a, input, textarea {
   z-index: 40;
   pointer-events: none;
   opacity: 0;
-  background-color: oklch(0.14 0.005 285 / 0.45);
-  will-change: opacity;
+  background-color: oklch(0.14 0.005 285 / 0.4);
 }
 
 .dark .overlay-scrim {
-  background-color: oklch(0.06 0.005 285 / 0.92);
+  background-color: oklch(0.06 0.005 285 / 0.85);
+}
+
+/* GPU-composited lightweight background keyframes (auto-paused when panel is occluded) */
+@keyframes grid-scan-sweep {
+  0% {
+    transform: translate3d(0, -12%, 0);
+  }
+  100% {
+    transform: translate3d(0, 112%, 0);
+  }
+}
+
+@keyframes orb-float-a {
+  0%, 100% {
+    transform: translate3d(-4%, -3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.08);
+  }
+}
+
+@keyframes orb-float-b {
+  0%, 100% {
+    transform: translate3d(4%, 3%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(0.94);
+  }
+}
+
+.bg-anim-scan {
+  animation: grid-scan-sweep 9s linear infinite;
+}
+
+.bg-anim-orb-a {
+  animation: orb-float-a 14s ease-in-out infinite;
+}
+
+.bg-anim-orb-b {
+  animation: orb-float-b 17s ease-in-out infinite;
+}
+
+[data-panel-visible="false"] .bg-anim-scan,
+[data-panel-visible="false"] .bg-anim-orb-a,
+[data-panel-visible="false"] .bg-anim-orb-b {
+  animation-play-state: paused;
 }
 
 /* Reduced motion preference */
