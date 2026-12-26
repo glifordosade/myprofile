@@ -6,14 +6,19 @@ import Footer from '../components/Footer';
 interface Props {
 	title?: string;
 	description?: string;
+	enableOverlaySnap?: boolean;
 }
 
-const { title = "Muhammad Zhafarul Maahiy | Portfolio", description = "Portfolio and projects of Muhammad Zhafarul Maahiy — Bachelor of Informatics graduate from Andalas University specializing in Data Science, AI & Software Development." } = Astro.props;
+const {
+	title = "Muhammad Zhafarul Maahiy | Portfolio",
+	description = "Portfolio and projects of Muhammad Zhafarul Maahiy — Bachelor of Informatics graduate from Andalas University specializing in Data Science, AI & Software Development.",
+	enableOverlaySnap = false,
+} = Astro.props;
 const currentPath = Astro.url.pathname;
 ---
 
 <!doctype html>
-<html lang="en" class="dark scroll-smooth">
+<html lang="en" class:list={["dark", !enableOverlaySnap && "scroll-smooth"]}>
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />

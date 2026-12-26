@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/Button";
 import { PROFILE_DATA } from "@/data/portfolioData";
 import { cn } from "@/lib/utils";
 import {
+  ArrowDown,
   ArrowRight,
   CheckCircle2,
   Download,
@@ -23,9 +24,8 @@ export interface HeroSectionProps {
 export function HeroSection({ className }: HeroSectionProps) {
   return (
     <section
-      id="hero"
       className={cn(
-        "relative min-h-screen w-full flex items-center justify-center overflow-hidden bg-background text-foreground py-20 lg:py-0",
+        "relative min-h-[100svh] w-full flex flex-col items-center justify-center overflow-hidden bg-background text-foreground py-20 lg:py-0",
         className
       )}
     >
@@ -225,6 +225,19 @@ export function HeroSection({ className }: HeroSectionProps) {
 
         </div>
       </div>
+
+      {/* Subtle Scroll Overlay Cue */}
+      <a
+        href="#about"
+        aria-label="Scroll to About section"
+        className="hidden sm:inline-flex absolute bottom-6 left-1/2 -translate-x-1/2 z-20 items-center gap-2 rounded-full border border-border/60 bg-background/70 px-3.5 py-1.5 text-[11px] font-mono text-muted-foreground backdrop-blur-md hover:border-primary/40 hover:text-primary transition-colors duration-200 group"
+      >
+        <span>Scroll to explore</span>
+        <ArrowDown
+          strokeWidth={1.5}
+          className="h-3.5 w-3.5 text-primary transition-transform duration-200 group-hover:translate-y-0.5"
+        />
+      </a>
     </section>
   );
 }

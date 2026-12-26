@@ -1,4 +1,3 @@
-import React from "react";
 import {
   Heart,
   Layers,
@@ -42,9 +41,8 @@ const PHILOSOPHY_POINTS = [
 export function AboutSection({ className }: AboutSectionProps) {
   return (
     <section
-      id="about"
       className={cn(
-        "relative w-full min-h-screen overflow-hidden bg-background text-foreground py-24 sm:py-32",
+        "relative w-full min-h-[100svh] flex flex-col justify-center overflow-hidden bg-background text-foreground pt-24 pb-16 sm:pt-28 sm:pb-20",
         className
       )}
     >
@@ -53,9 +51,9 @@ export function AboutSection({ className }: AboutSectionProps) {
       {/* Radial gradient overlay */}
       <div className="absolute inset-0 bg-radial-[at_30%_20%] from-primary/5 to-transparent pointer-events-none" />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         {/* Section Header */}
-        <div data-animate className="space-y-3 mb-16 max-w-2xl">
+        <div data-animate className="space-y-2.5 mb-8 lg:mb-10 max-w-2xl">
           <Badge variant="outline">
             <Heart strokeWidth={1.5} className="h-3 w-3 text-primary" />
             About Me
@@ -70,11 +68,11 @@ export function AboutSection({ className }: AboutSectionProps) {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           
           {/* Narrative */}
-          <div data-animate className="lg:col-span-5 space-y-6">
-            <div className="space-y-4 font-mono text-base leading-8 text-foreground/85">
+          <div data-animate className="lg:col-span-5 space-y-5">
+            <div className="space-y-3.5 font-mono text-sm sm:text-[15px] leading-relaxed text-foreground/85">
               <p>
                 {PROFILE_DATA.bio}
               </p>
@@ -98,7 +96,7 @@ export function AboutSection({ className }: AboutSectionProps) {
           </div>
 
           {/* Right: Stats + Philosophy Grid */}
-          <div data-animate className="lg:col-span-7 space-y-10">
+          <div data-animate className="lg:col-span-7 space-y-7">
 
             {/* Stats Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

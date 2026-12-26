@@ -63,12 +63,9 @@ export function Navbar({ className, class: classProp, currentPath: initialPath }
 
       if (isCurrentlyHome) {
         e.preventDefault();
-        const topEl = document.getElementById("top");
-        if (topEl) {
-          topEl.scrollIntoView({ behavior: "smooth" });
-        } else {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
+        window.dispatchEvent(
+          new CustomEvent("overlay-snap-to", { detail: { id: "hero" } })
+        );
 
         if (window.location.hash) {
           history.pushState(

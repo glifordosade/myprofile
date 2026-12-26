@@ -1,4 +1,3 @@
-import React from "react";
 import {
   ArrowRight,
   Calendar,
@@ -29,19 +28,18 @@ export function ProjectsSection({ className }: ProjectsSectionProps) {
 
   return (
     <section
-      id="projects"
       className={cn(
-        "relative w-full min-h-screen overflow-hidden bg-background text-foreground py-24 sm:py-32",
+        "relative w-full min-h-[100svh] flex flex-col justify-center overflow-hidden bg-background text-foreground pt-24 pb-16 sm:pt-28 sm:pb-20",
         className
       )}
     >
       <DotField className="absolute inset-0 w-full h-full pointer-events-none" />
       <div className="absolute inset-0 bg-gradient-to-t from-background/50 to-transparent pointer-events-none" />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         
         {/* Section Header */}
-        <div data-animate className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-6 mb-16">
+        <div data-animate className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-6 mb-10 lg:mb-12">
           <div className="space-y-3 max-w-xl">
             <Badge variant="outline">
               <Folder strokeWidth={1.5} className="h-3 w-3 text-primary" />

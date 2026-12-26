@@ -114,6 +114,53 @@ button, a, input, textarea {
   transition-duration: 200ms;
 }
 
+/* Scroll overlay snapping layers */
+.overlay-stack {
+  position: relative;
+  width: 100%;
+  isolation: isolate;
+}
+
+.overlay-panel {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  min-height: 100svh;
+  background-color: var(--background);
+  overflow: hidden;
+  will-change: border-radius;
+}
+
+.overlay-panel--layered {
+  box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.dark .overlay-panel--layered {
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.overlay-surface {
+  position: relative;
+  width: 100%;
+  min-height: 100svh;
+  transform-origin: center top;
+  will-change: transform;
+}
+
+.overlay-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  background-color: oklch(0.14 0.005 285 / 0.45);
+  will-change: opacity;
+}
+
+.dark .overlay-scrim {
+  background-color: oklch(0.06 0.005 285 / 0.92);
+}
+
 /* Reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
@@ -121,5 +168,13 @@ button, a, input, textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .overlay-surface {
+    transform: none !important;
+  }
+
+  .overlay-scrim {
+    opacity: 0 !important;
   }
 }

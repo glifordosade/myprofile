@@ -1,4 +1,3 @@
-import * as React from "react";
 import { GitBranch, Link2, MessageCircle, Mail, ExternalLink, Code2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -39,8 +38,9 @@ export interface FooterProps {
 export function Footer({ className, class: classProp }: FooterProps) {
   return (
     <footer
+      id="footer"
       className={cn(
-        "w-full border-t border-border/40 bg-background/80 backdrop-blur-sm font-mono",
+        "relative z-30 w-full border-t border-border/60 bg-background font-mono shadow-[0_-12px_40px_rgba(0,0,0,0.28)]",
         className,
         classProp
       )}
@@ -114,7 +114,7 @@ export function Footer({ className, class: classProp }: FooterProps) {
               Open for freelance projects, collaborations, and exciting engineering challenges.
             </p>
             <a
-              href="mailto:contact@zhafa.dev"
+              href="mailto:mzhafarulmaahiy@gmail.com"
               className={cn(
                 "inline-flex items-center gap-2 text-sm text-primary font-medium",
                 "hover:underline underline-offset-4 transition-all duration-200 group"
